@@ -4,9 +4,44 @@ import numpy as np
 import pandas as pd
 
 from simpoly.poly_arena.analysis.aggregate import (
+    aggregate_cooling_history,
     aggregate_measurements,
     aggregate_simulations,
 )
+
+
+def test_aggregate_cooling_history_uses_authored_steps_and_exact_tail():
+    rows = []
+    for seed in (42, 420):
+        for step in range(100, 300, 10):
+            stage = (step - 100) // 100
+            rows.append(
+                {
+                    "seed": seed,
+                    "timesteps": step,
+                    "temperature": 305 - 20 * stage + (step % 30),
+                    "density": seed + step / 1000,
+                }
+            )
+    history = pd.DataFrame(rows)
+    stages = aggregate_cooling_history(
+        history,
+        poly_id="TEST",
+        stage_base_step=100,
+        steps_per_stage=100,
+        tail_steps=40,
+        highest_temperature_k=305,
+        lowest_temperature_k={42: 285, 420: 305},
+        min_points=4,
+    )
+
+    assert len(stages) == 3
+    assert set(stages["target_temperature_k"]) == {305, 285}
+    assert set(stages["retained_points"]) == {4}
+    assert set(stages["first_retained_step"]) == {160, 260}
+    expected = history[history["timesteps"].isin([160, 170, 180, 190])]["temperature"].mean()
+    row = stages[(stages["seed"] == 42) & (stages["stage_index"] == 0)].iloc[0]
+    assert np.isclose(row["temperature_mean"], expected)
 
 
 def test_aggregate_measurements_basic():

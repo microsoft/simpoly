@@ -1,5 +1,7 @@
 # SimPoly: Simulation of Polymers with Machine Learning Force Fields Derived from First Principles
 
+Final version Nat. Comm. [10.1038/s41467-026-78736-x](https://www.nature.com/articles/s41467-026-78736-x)
+
 [![arXiv](https://img.shields.io/badge/arXiv-2510.13696-b31b1b.svg)](https://arxiv.org/abs/2510.13696)
 
 Companion repository to the paper. It provides the implementation of the **Vivace** machine learning force field, tools for working with the **PolyPack** and **PolyDiss** datasets, and analysis code to reproduce key results.

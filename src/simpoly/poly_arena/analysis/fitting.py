@@ -109,6 +109,42 @@ def _find_plateau(
     return best_lo_, best_hi_
 
 
+def _find_all_plateaus(
+    fts: np.ndarray,
+    tg0s: np.ndarray,
+    *,
+    plateau_tol: float,
+    sc_thresh: float,
+    T_lo: float,
+    T_hi: float,
+    require_sc: bool,
+) -> list[tuple[int, int]]:
+    """Return non-overlapping maximal plateaus ordered by increasing tg0."""
+    plateaus: list[tuple[int, int]] = []
+    i = 0
+    while i < len(fts):
+        last_j = i
+        j = i + 1
+        while j <= len(fts):
+            window = slice(i, j)
+            ok = (fts[window].max() - fts[window].min()) <= plateau_tol
+            if ok and require_sc:
+                ok = bool(np.all(np.abs(fts[window] - tg0s[window]) <= sc_thresh))
+            if not ok:
+                break
+            last_j = j
+            j += 1
+        count = last_j - i
+        if count >= 2:
+            median_tg = float(np.median(fts[i:last_j]))
+            if T_lo <= median_tg <= T_hi:
+                plateaus.append((i, last_j - 1))
+                i = last_j
+                continue
+        i += 1
+    return plateaus
+
+
 def self_consistent_fit(
     T: np.ndarray,
     rho: np.ndarray,
@@ -178,7 +214,7 @@ def self_consistent_fit(
     tg0s = np.array([c["tg0"] for c in valid_sorted])
     T_lo, T_hi = float(T.min()), float(T.max())
 
-    best_lo, best_hi = _find_plateau(
+    sc_plateaus = _find_all_plateaus(
         fts,
         tg0s,
         plateau_tol=plateau_tol,
@@ -186,10 +222,18 @@ def self_consistent_fit(
         T_lo=T_lo,
         T_hi=T_hi,
         require_sc=True,
-        longest=False,
     )
-    sel_tag = "hybrid_sc"
-    if best_lo < 0:
+    if sc_plateaus:
+        plateau_candidates = []
+        for lo, hi in sc_plateaus:
+            tail = valid_sorted[max(lo, hi - 2) : hi + 1]
+            plateau_candidates.append((min(tail, key=lambda c: c["residual"]), lo, hi))
+        best, best_lo, best_hi = min(
+            plateau_candidates,
+            key=lambda candidate: candidate[0]["residual"],
+        )
+        sel_tag = "hybrid_sc_min_residual"
+    else:
         best_lo, best_hi = _find_plateau(
             fts,
             tg0s,
@@ -201,6 +245,7 @@ def self_consistent_fit(
             longest=True,
         )
         sel_tag = "hybrid_longest"
+        best = None
 
     if best_lo >= 0:
         plateau_lo = float(valid_sorted[best_lo]["tg0"])
@@ -210,8 +255,9 @@ def self_consistent_fit(
             f"{sel_tag}_upper_edge[{plateau_lo:.0f},"
             f"{plateau_hi:.0f}]_fit_tg≈{plateau_fit_tg:.0f}"
         )
-        tail = valid_sorted[max(best_lo, best_hi - 2) : best_hi + 1]
-        best = min(tail, key=lambda c: c["residual"])
+        if best is None:
+            tail = valid_sorted[max(best_lo, best_hi - 2) : best_hi + 1]
+            best = min(tail, key=lambda c: c["residual"])
     else:
         best = min(valid_fits, key=lambda c: c["residual"])
         chosen_basis = "fallback_min_residual_no_plateau"

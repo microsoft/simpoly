@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import simpoly.poly_arena.analysis.fitting as fitting
 from simpoly.poly_arena.analysis.fitting import patrone_equation
 from simpoly.poly_arena.analysis.pipeline import _student_t_sem, fit_dataset
 
@@ -66,6 +67,32 @@ def test_student_t_sem_for_n3():
 def test_student_t_sem_n_lt_2_returns_nan():
     assert np.isnan(_student_t_sem(np.array([400.0]), conf=0.68))
     assert np.isnan(_student_t_sem(np.array([]), conf=0.68))
+
+
+@pytest.mark.parametrize(
+    ("first_residual", "second_residual", "expected_tg"),
+    [(2e-5, 1e-5, 405.0), (1e-5, 2e-5, 305.0)],
+)
+def test_selector_chooses_lowest_residual_across_sc_plateaus(
+    monkeypatch, first_residual, second_residual, expected_tg
+):
+    def fake_fit(T, rho, tg0):
+        if tg0 in (300.0, 310.0):
+            return 305.0, 1.0, 1e-3, 3e-3, 2.0, first_residual, ""
+        if tg0 in (400.0, 410.0):
+            return 405.0, 1.0, 1e-3, 3e-3, 2.0, second_residual, ""
+        return 900.0 + tg0, 1.0, 1e-3, 3e-3, 2.0, 1.0, ""
+
+    monkeypatch.setattr(fitting, "wrapped_patrone_fit", fake_fit)
+    result = fitting.self_consistent_fit(
+        np.linspace(200.0, 600.0, 10),
+        np.linspace(1.2, 1.0, 10),
+        stride=10,
+        plateau_tol=20.0,
+    )
+
+    assert result["tg"] == expected_tg
+    assert result["chosen_basis"].startswith("hybrid_sc_min_residual")
 
 
 if __name__ == "__main__":
